@@ -4,8 +4,7 @@
 ![ESP32](https://img.shields.io/badge/board-ESP32%20DevKit%20V1-E7352C)
 ![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v5.4-blue)
 ![Tests](https://img.shields.io/badge/host%20tests-143%20checks-brightgreen)
-<!-- After pushing to GitHub, add the CI badge (replace OWNER/REPO):
-[![CI](https://github.com/OWNER/REPO/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPO/actions/workflows/ci.yml) -->
+[![CI](https://github.com/varunramraj007-create/esp32-wifi-control-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/varunramraj007-create/esp32-wifi-control-panel/actions/workflows/ci.yml)
 
 **sub1: level 1 of an ESP-IDF learning series.** It needs nothing but an ESP32
 DevKit and a USB cable.

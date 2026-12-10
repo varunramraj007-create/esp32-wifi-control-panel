@@ -11,14 +11,14 @@ jobs:
     name: panel_core unit tests (no hardware)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: make -C tests
 
   firmware:
     name: ESP-IDF build (normal + rollback demo)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build normal firmware
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -32,7 +32,7 @@ jobs:
           target: esp32
           path: .
           command: idf.py -B build-broken -D SDKCONFIG=build-broken/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.broken" build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: |

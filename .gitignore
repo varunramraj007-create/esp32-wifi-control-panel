@@ -1,0 +1,14 @@
+build/
+build-*/
+sdkconfig
+sdkconfig.old
+managed_components/
+tests/bin/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,18 @@
+# sub1 defaults. Delete "sdkconfig" and rebuild after changing this file.
+
+# ESP32 DevKit V1 boards have 4 MB of flash
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Our own partition table with two OTA app slots
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# New firmware boots "on trial"; if it never confirms itself, the bootloader rolls back
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Browsers send long headers; the default 512 bytes is too small
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+CONFIG_HTTPD_MAX_URI_LEN=512
+
+# mDNS: we don't use its serial-console commands (and "console" isn't in our build)
+CONFIG_MDNS_ENABLE_CONSOLE_CLI=n

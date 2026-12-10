@@ -1,0 +1,6 @@
+# Components downloaded by the ESP-IDF Component Manager on the first build.
+dependencies:
+  idf:
+    version: ">=5.4"
+  # mDNS lets you open http://esp32-panel.local instead of typing an IP address
+  espressif/mdns: "^1.4.0"

@@ -1,0 +1,11 @@
+menu "sub1 Wi-Fi Control Panel"
+
+config PANEL_FAULT_INJECT
+    bool "Simulate a broken firmware (rollback demo)"
+    default n
+    help
+        Builds a firmware that "forgets" to start its web server. After an
+        over-the-air update it fails its self-test, and the bootloader rolls
+        back to the previous firmware. Use it only for README Step 7.
+
+endmenu

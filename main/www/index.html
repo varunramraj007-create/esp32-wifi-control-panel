@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32 Control Panel</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --text:#1d2330; --muted:#6b7280; --line:#e3e6ea;
+          --accent:#2563eb; --good:#15803d; --warn:#b45309; --bad:#b91c1c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151b; --card:#1b2029; --text:#e8eaee; --muted:#9aa3b2; --line:#2a313d;
+            --accent:#60a5fa; --good:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:18px 16px 4px; max-width:760px; margin:auto; display:flex;
+           justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; }
+  main { max-width:760px; margin:auto; padding:8px 16px 32px; display:grid; gap:14px;
+         grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 12px; }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:6px 14px; margin:0; }
+  dt { color:var(--muted); } dd { margin:0; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; border:1px solid currentColor; }
+  .good { color:var(--good); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .modes { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-bottom:14px; }
+  button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--line);
+           background:var(--bg); color:var(--text); cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  input[type=text] { font:inherit; padding:8px; border-radius:8px; border:1px solid var(--line);
+                     background:var(--bg); color:var(--text); flex:1; min-width:0; }
+  .row { display:flex; gap:8px; align-items:center; margin-top:8px; }
+  .msg { min-height:1.4em; margin-top:8px; font-size:14px; }
+  progress { width:100%; height:10px; margin-top:10px; }
+  small { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">ESP32 Control Panel</h1>
+  <span id="online" class="pill warn">connecting…</span>
+</header>
+<main>
+  <section>
+    <h2>Status</h2>
+    <dl>
+      <dt>Firmware</dt><dd id="version">–</dd>
+      <dt>Running slot</dt><dd><span id="partition">–</span> <span id="otastate" class="pill">–</span></dd>
+      <dt>Uptime</dt><dd id="uptime">–</dd>
+      <dt>Wi-Fi</dt><dd id="wifi">–</dd>
+      <dt>Signal</dt><dd id="rssi">–</dd>
+      <dt>Free memory</dt><dd id="heap">–</dd>
+      <dt>Last reset</dt><dd id="reset">–</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>LED (GPIO 2)</h2>
+    <div class="modes" id="modes">
+      <button data-mode="off">Off</button><button data-mode="on">On</button>
+      <button data-mode="blink">Blink</button><button data-mode="breathe">Breathe</button>
+    </div>
+    <label for="bright">Brightness <b id="brightval">–</b>%</label>
+    <input id="bright" type="range" min="0" max="100" step="1">
+    <small>Dragging updates the LED live; letting go saves the setting to flash.</small>
+    <div class="msg" id="ledmsg"></div>
+  </section>
+
+  <section>
+    <h2>Device name</h2>
+    <div class="row">
+      <input id="name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
+      <button id="savename">Save</button>
+    </div>
+    <small>Opens at <b>http://<span id="hostname">…</span>.local</b> — a-z, 0-9 and “-”.</small>
+    <div class="msg" id="namemsg"></div>
+  </section>
+
+  <section>
+    <h2>Firmware update (over Wi-Fi)</h2>
+    <input id="fw" type="file" accept=".bin">
+    <div class="row"><button id="upload" disabled>Upload &amp; install</button></div>
+    <progress id="prog" max="100" value="0" hidden></progress>
+    <small>Pick <code>build/wifi_panel.bin</code>. The new firmware boots on trial and
+      must pass a 30 s self-test, or the board rolls back automatically.</small>
+    <div class="msg" id="otamsg"></div>
+  </section>
+
+  <section>
+    <h2>System</h2>
+    <div class="row">
+      <button id="reboot">Restart</button>
+      <button id="forget" class="danger">Forget Wi-Fi</button>
+    </div>
+    <small>Forget Wi-Fi = restart into the setup hotspot. Same as holding BOOT for 5 s.</small>
+    <div class="msg" id="sysmsg"></div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let last = null;          // last status reply
+let watching = null;      // update being watched after an upload
+
+// GET when body is undefined, otherwise POST a form. Throws on any error.
+async function api(path, body) {
+  const opt = body === undefined ? {} : {
+    method: "POST",
+    headers: { "X-Panel": "1", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(body) };
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({ ok: false, error: "unreadable reply" }));
+  if (!r.ok || !j.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function say(id, text, cls) { const el = $(id); el.textContent = text; el.className = "msg " + (cls || ""); }
+
+function fmtUptime(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+  return (d ? d + "d " : "") + (h ? h + "h " : "") + m + "m " + (s % 60) + "s";
+}
+
+function signal(rssi) {
+  if (!rssi) return ["–", ""];
+  const q = rssi > -55 ? ["excellent", "good"] : rssi > -67 ? ["good", "good"]
+          : rssi > -78 ? ["weak", "warn"] : ["very weak", "bad"];
+  return [rssi + " dBm (" + q[0] + ")", q[1]];
+}
+
+function showStatus(s) {
+  last = s;
+  $("online").textContent = "online"; $("online").className = "pill good";
+  $("title").textContent = s.name;
+  document.title = s.name + " – ESP32 Control Panel";
+  $("version").textContent = "v" + s.version + "  (IDF " + s.idf + ")";
+  $("partition").textContent = s.partition;
+  const st = $("otastate");
+  st.textContent = s.ota_state;
+  st.className = "pill " + (s.ota_state === "pending-verify" ? "warn" : "good");
+  $("uptime").textContent = fmtUptime(s.uptime_s);
+  $("wifi").textContent = s.wifi.ssid + " · " + s.wifi.ip;
+  const [txt, cls] = signal(s.wifi.rssi);
+  $("rssi").textContent = txt; $("rssi").className = cls;
+  $("heap").textContent = Math.round(s.heap_free / 1024) + " KB (lowest " + Math.round(s.heap_min / 1024) + " KB)";
+  $("reset").textContent = s.reset_reason;
+  $("hostname").textContent = s.name;
+  if (document.activeElement !== $("name")) $("name").value = s.name;
+  if (!sliding) { $("bright").value = s.led.brightness; $("brightval").textContent = s.led.brightness; }
+  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === s.led.mode));
+  if (watching) checkUpdate(s);
+}
+
+async function poll() {
+  try { showStatus(await api("/api/status")); }
+  catch (e) { $("online").textContent = "offline"; $("online").className = "pill bad"; }
+}
+
+// ---- LED: send at most one request at a time, always the newest value ----
+let sliding = false, ledBusy = false, ledNext = null;
+async function sendLed(fields) {
+  if (ledBusy) { ledNext = Object.assign(ledNext || {}, fields); return; }
+  ledBusy = true;
+  try {
+    const r = await api("/api/led", fields);
+    if (fields.save) say("ledmsg", "Saved: " + r.mode + " at " + r.brightness + "%", "good");
+  } catch (e) { say("ledmsg", e.message, "bad"); }
+  ledBusy = false;
+  if (ledNext) { const n = ledNext; ledNext = null; sendLed(n); }
+}
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#modes button").forEach(x => x.classList.toggle("on", x === b));
+  sendLed({ mode: b.dataset.mode, save: "1" });
+});
+$("bright").oninput = e => { sliding = true; $("brightval").textContent = e.target.value; sendLed({ brightness: e.target.value }); };
+$("bright").onchange = e => { sliding = false; sendLed({ brightness: e.target.value, save: "1" }); };
+
+// ---- device name ----
+$("savename").onclick = async () => {
+  const name = $("name").value.trim().toLowerCase();
+  try { const r = await api("/api/name", { name }); say("namemsg", "Saved. Now at http://" + r.name + ".local", "good"); poll(); }
+  catch (e) { say("namemsg", e.message, "bad"); }
+};
+
+// ---- firmware update ----
+$("fw").onchange = () => { $("upload").disabled = !$("fw").files.length; say("otamsg", ""); };
+$("upload").onclick = () => {
+  const file = $("fw").files[0];
+  if (!file || !last) return;
+  const xhr = new XMLHttpRequest();
+  $("upload").disabled = true; $("prog").hidden = false; $("prog").value = 0;
+  xhr.upload.onprogress = e => { if (e.lengthComputable) $("prog").value = 100 * e.loaded / e.total; };
+  xhr.onload = () => {
+    let j = {}; try { j = JSON.parse(xhr.responseText); } catch (e) {}
+    if (xhr.status === 200 && j.ok) {
+      watching = { from: last.partition, to: j.partition, started: Date.now(), booted: false };
+      say("otamsg", "Written to " + j.partition + " (" + Math.round(j.bytes / 1024) + " KB). Restarting…", "warn");
+    } else { say("otamsg", "Update failed: " + (j.error || xhr.status), "bad"); $("upload").disabled = false; }
+  };
+  xhr.onerror = () => { say("otamsg", "Upload failed: connection lost", "bad"); $("upload").disabled = false; };
+  xhr.open("POST", "/api/ota");
+  xhr.setRequestHeader("X-Panel", "1");
+  xhr.setRequestHeader("Content-Type", "application/octet-stream");
+  xhr.send(file);
+};
+
+// Called on every status reply while an update is in progress.
+function checkUpdate(s) {
+  const w = watching, secs = (Date.now() - w.started) / 1000;
+  if (secs < 3) return;                               // still the old firmware replying
+  if (s.partition === w.to && s.ota_state === "pending-verify") {
+    w.booted = true; say("otamsg", "v" + s.version + " is on trial in " + s.partition + "… self-test running", "warn");
+  } else if (s.partition === w.to) {
+    say("otamsg", "Success: v" + s.version + " confirmed in " + s.partition + ".", "good"); watching = null;
+  } else if (s.partition === w.from && (w.booted || secs > 20)) {
+    say("otamsg", "The new firmware failed its self-test. Rolled back to v" + s.version + " in " + s.partition + ".", "bad"); watching = null;
+  }
+  if (!watching) { $("prog").hidden = true; $("upload").disabled = !$("fw").files.length; }
+}
+
+// ---- system ----
+async function systemAction(path, question, text) {
+  if (!confirm(question)) return;
+  try { await api(path, {}); say("sysmsg", text, "warn"); } catch (e) { say("sysmsg", e.message, "bad"); }
+}
+$("reboot").onclick = () => systemAction("/api/reboot", "Restart the board?", "Restarting… this page reconnects by itself.");
+$("forget").onclick = () => systemAction("/api/forget", "Forget the Wi-Fi network? The board will open its setup hotspot.",
+  "Wi-Fi forgotten. Join the ESP32-Setup-… hotspot and open http://192.168.4.1");
+
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

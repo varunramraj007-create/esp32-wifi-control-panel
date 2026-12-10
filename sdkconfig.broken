@@ -1,0 +1,3 @@
+# Extra settings for the rollback demo build (see README, Step 7).
+# This firmware "forgets" to start its web server, fails its self-test and is rolled back.
+CONFIG_PANEL_FAULT_INJECT=y

@@ -1,0 +1,44 @@
+# On every push / pull request: run the host unit tests and build both
+# firmware variants with ESP-IDF v5.4.4. No secrets are used or needed.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    name: panel_core unit tests (no hardware)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: make -C tests
+
+  firmware:
+    name: ESP-IDF build (normal + rollback demo)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build normal firmware
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.4
+          target: esp32
+          path: .
+      - name: Build rollback-demo firmware
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.4
+          target: esp32
+          path: .
+          command: idf.py -B build-broken -D SDKCONFIG=build-broken/sdkconfig -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.broken" build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: |
+            build/bootloader/bootloader.bin
+            build/partition_table/partition-table.bin
+            build/ota_data_initial.bin
+            build/wifi_panel.bin
+            build/flash_args
+            build-broken/wifi_panel.bin
